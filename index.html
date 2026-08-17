@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LINE Mini App - Supabase Auth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<!-- Supabase SDK -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- LIFF SDK -->
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<style>
+  :root {
+    --bg: #0d1013;
+    --panel: #151a1f;
+    --panel-2: #1b2128;
+    --line: #2a323b;
+    --text: #e7ecf1;
+    --muted: #828d99;
+    --accent: #06c755; 
+    --err: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: 'Inter', sans-serif; display: flex; justify-content: center;
+    align-items: center; min-height: 100vh;
+  }
+  .container {
+    width: 100%; max-width: 400px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 12px; padding: 24px;
+  }
+  h2 { margin-top: 0; font-size: 18px; text-align: center; }
+  p.subtitle { color: var(--muted); font-size: 13px; text-align: center; margin-bottom: 24px; }
+  
+  .view { display: none; }
+  .view.active { display: block; }
+
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .form-group input {
+    width: 100%; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 12px; color: var(--text); font-size: 14px;
+  }
+  .form-group input:focus { outline: none; border-color: var(--accent); }
+  
+  .btn {
+    width: 100%; background: var(--accent); color: #06210f; font-weight: 600;
+    border: none; padding: 12px; border-radius: 8px; cursor: pointer;
+    font-size: 14px; margin-top: 8px; transition: 0.2s;
+  }
+  .btn:hover { opacity: 0.9; }
+  .btn:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; }
+  .btn.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
+
+  .error-msg {
+    color: var(--err); background: #3a1a1a; border: 1px solid var(--err);
+    padding: 10px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; display: none;
+  }
+
+  .tabs { display: flex; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+  .tab {
+    flex: 1; text-align: center; padding: 10px; color: var(--muted);
+    cursor: pointer; font-size: 14px; border-bottom: 2px solid transparent;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 500; }
+  
+  .spinner {
+    width: 30px; height: 30px; border: 3px solid var(--line);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 1s linear infinite; margin: 0 auto 16px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { text-align: center; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  
+  <!-- VIEW: LOADING -->
+  <div id="view-loading" class="view active">
+    <div class="spinner"></div>
+    <div class="loading-text" id="loading-msg">Đang khởi tạo ứng dụng....</div>
+  </div>
+
+  <!-- VIEW: AUTHENTICATION -->
+  <div id="view-auth" class="view">
+    <h2>Liên kết Tài Khoản</h2>
+    <p class="subtitle">Tài khoản LINE của bạn chưa liên kết. Vui lòng đăng nhập hoặc đăng ký.</p>
+    
+    <div class="tabs">
+      <div class="tab active" onclick="switchAuthTab('login')" id="tab-login">Đăng nhập</div>
+      <div class="tab" onclick="switchAuthTab('register')" id="tab-register">Đăng ký</div>
+    </div>
+
+    <div class="error-msg" id="auth-error"></div>
+
+    <div class="form-group">
+      <label>Email</label>
+      <input type="email" id="auth-email" placeholder="example@email.com">
+    </div>
+    <div class="form-group">
+      <label>Mật khẩu</label>
+      <input type="password" id="auth-password" placeholder="••••••••">
+    </div>
+
+    <button class="btn" id="btn-submit" onclick="submitAuth()">Tiếp tục</button>
+  </div>
+
+  <!-- VIEW: DASHBOARD -->
+  <div id="view-dashboard" class="view">
+    <h2>Dashboard</h2>
+    <p class="subtitle">Bạn đã liên kết thành công!</p>
+    <div style="background: var(--panel-2); padding: 16px; border-radius: 8px; margin-bottom: 20px;">
+      <div style="font-size: 12px; color: var(--muted);">Tài khoản (Email):</div>
+      <div style="font-weight: 500; margin-bottom: 12px;" id="dashboard-email">...</div>
+      <div style="font-size: 12px; color: var(--muted);">LINE ID Token:</div>
+      <div style="font-family: monospace; font-size: 11px; word-break: break-all;" id="dashboard-token">...</div>
+    </div>
+    
+    <button class="btn secondary" onclick="unlinkAccount()">Huỷ liên kết & Đăng xuất</button>
+  </div>
+
+</div>
+
+<script>
+const SUPABASE_URL = 'https://qhjuilpeompltxzzpiqy.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFoanVpbHBlb21wbHR4enpwaXF5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY5NDQ5MzMsImV4cCI6MjEwMjUyMDkzM30.BQhK_i6VvTrjbxtWCRIiyZIsFRGde6dp_TURVUHDa64';
+
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const LIFF_ID = '2011049422-qJ4mlrge';
+let currentIdToken = ''; 
+let currentTab = 'login';
+let currentUser = null; 
+
+function setView(viewId) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById(viewId).classList.add('active');
+}
+
+function showError(msg) {
+  const errEl = document.getElementById('auth-error');
+  if(!msg) {
+    errEl.style.display = 'none';
+  } else {
+    errEl.textContent = msg;
+    errEl.style.display = 'block';
+  }
+  
+}
+
+function switchAuthTab(tab) {
+  currentTab = tab;
+  document.getElementById('tab-login').classList.toggle('active', tab === 'login');
+  document.getElementById('tab-register').classList.toggle('active', tab === 'register');
+  document.getElementById('btn-submit').textContent = tab === 'login' ? 'Đăng nhập' : 'Đăng ký';
+  showError('');
+}
+
+async function initApp() {
+  setView('view-loading');
+
+  try {
+    document.getElementById('loading-msg').textContent = 'Đang gọi liff.init()...';
+    await liff.init({ liffId: LIFF_ID });
+    
+    if (liff.isLoggedIn()) {
+      currentIdToken = liff.getIDToken();
+    } else {
+      if(!sessionStorage.getItem('mock_line_id_token')) {
+        sessionStorage.setItem('mock_line_id_token', 'mock-line-id-' + Math.random().toString(36).substr(2, 9));
+      }
+      currentIdToken = sessionStorage.getItem('mock_line_id_token'); 
+    }
+    
+    document.getElementById('loading-msg').textContent = 'Đang kiểm tra kết nối với Database...';
+    
+    const { data, error } = await supabaseClient
+      .from('users')
+      .select('*')
+      .eq('line_id_token', currentIdToken)
+      .single();
+
+    if(data && data.email) {
+      currentUser = data;
+      showDashboard(data.email);
+    } else {
+      setView('view-auth');
+    }
+  } catch (err) {
+    console.error('Lỗi khởi tạo:', err);
+    if(err.code === 'PGRST116') {
+      setView('view-auth');
+    } else {
+      showError('Lỗi hệ thống: ' + err.message);
+      setView('view-auth');
+    }
+  }
+}
+
+async function submitAuth() {
+  const email = document.getElementById('auth-email').value.trim();
+  const pwd = document.getElementById('auth-password').value.trim();
+  
+  if(!email || !pwd) return showError('Vui lòng nhập đầy đủ email và mật khẩu.');
+  
+  showError('');
+  const btn = document.getElementById('btn-submit');
+  btn.disabled = true;
+  btn.textContent = 'Đang xử lý...';
+
+  try {
+    if(currentTab === 'login') {
+      const { data: user, error } = await supabaseClient
+        .from('users')
+        .select('*')
+        .eq('email', email)
+        .eq('password', pwd)
+        .single();
+        
+      if(error || !user) throw new Error("Sai email hoặc mật khẩu.");
+      
+      if(user.line_id_token && user.line_id_token !== currentIdToken) {
+        throw new Error("Tài khoản này đã bị liên kết với một tài khoản LINE khác.");
+      }
+
+      const { error: updateErr } = await supabaseClient
+        .from('users')
+        .update({ line_id_token: currentIdToken })
+        .eq('id', user.id);
+        
+      if(updateErr) throw updateErr;
+      
+      currentUser = user;
+      showDashboard(email);
+      
+    } else {
+      const { data: existUser } = await supabaseClient.from('users').select('id').eq('email', email).maybeSingle();
+      if(existUser) throw new Error("Email đã tồn tại. Vui lòng đăng nhập.");
+      
+      const { data: newUser, error: insertErr } = await supabaseClient
+        .from('users')
+        .insert([{ email: email, password: pwd, line_id_token: currentIdToken }])
+        .select()
+        .single();
+        
+      if(insertErr) throw insertErr;
+      
+      currentUser = newUser;
+      showDashboard(email);
+    }
+  } catch (err) {
+    showError(err.message || 'Có lỗi xảy ra khi gọi Supabase.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = currentTab === 'login' ? 'Đăng nhập' : 'Đăng ký';
+  }
+}
+
+function showDashboard(email) {
+  document.getElementById('dashboard-email').textContent = email;
+  document.getElementById('dashboard-token').textContent = currentIdToken.substring(0, 30) + '...';
+  setView('view-dashboard');
+}
+
+async function unlinkAccount() {
+  if(!currentUser) return;
+  
+  await supabaseClient
+    .from('users')
+    .update({ line_id_token: null })
+    .eq('id', currentUser.id);
+    
+  currentUser = null;
+  document.getElementById('auth-email').value = '';
+  document.getElementById('auth-password').value = '';
+  showError('');
+  setView('view-auth');
+}
+
+window.addEventListener('DOMContentLoaded', initApp);
+
+document.getElementById('view-auth').addEventListener('keypress', function (e) {
+    if (e.key === 'Enter') submitAuth();
+});
+</script>
+</body>
+</html>
+
