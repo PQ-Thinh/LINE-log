@@ -116,7 +116,7 @@
     <div style="background: var(--panel-2); padding: 16px; border-radius: 8px; margin-bottom: 20px;">
       <div style="font-size: 12px; color: var(--muted);">Tài khoản (Email):</div>
       <div style="font-weight: 500; margin-bottom: 12px;" id="dashboard-email">...</div>
-      <div style="font-size: 12px; color: var(--muted);">LINE ID Token:</div>
+      <div style="font-size: 12px; color: var(--muted);">LINE User ID:</div>
       <div style="font-family: monospace; font-size: 11px; word-break: break-all;" id="dashboard-token">...</div>
     </div>
     
@@ -168,12 +168,14 @@ async function initApp() {
     await liff.init({ liffId: LIFF_ID });
     
     if (liff.isLoggedIn()) {
-      currentIdToken = liff.getIDToken();
+      const decodedToken = liff.getDecodedIDToken();
+      currentIdToken = decodedToken ? decodedToken.sub : null;
+      if (!currentIdToken) throw new Error("Không thể lấy thông tin LINE ID.");
     } else {
-      if(!sessionStorage.getItem('mock_line_id_token')) {
-        sessionStorage.setItem('mock_line_id_token', 'mock-line-id-' + Math.random().toString(36).substr(2, 9));
+      if(!localStorage.getItem('mock_line_id_token')) {
+        localStorage.setItem('mock_line_id_token', 'mock-line-id-' + Math.random().toString(36).substr(2, 9));
       }
-      currentIdToken = sessionStorage.getItem('mock_line_id_token'); 
+      currentIdToken = localStorage.getItem('mock_line_id_token'); 
     }
     
     document.getElementById('loading-msg').textContent = 'Đang kiểm tra kết nối với Database...';
